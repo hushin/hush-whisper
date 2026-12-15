@@ -12,7 +12,8 @@ Thumbs.db
 !.vscode/settings.json
 !.vscode/extensions.json
 
-# Local env / logs
+# Local env / logs / experiments
 *.log
 .env
 .env.local
+experiments/
