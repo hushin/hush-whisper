@@ -1,59 +1,37 @@
-# 技術スタック
+# 技術スタック (v2 / 2026)
 
 ## フレームワーク・言語
 
-| 領域      | 選定                            | 理由                                            |
-| --------- | ------------------------------- | ----------------------------------------------- |
-| Framework | WinUI 3 / Windows App SDK       | Windows ネイティブ UI、Mica/Fluent、単一言語(C#) |
-| Language  | C# / .NET 9                     | 型安全、非同期処理、Win32 相互運用              |
-| 配布形態  | Unpackaged (self-contained)     | ホットキー/トレイ/自動起動が実装容易、署名不要  |
+| 領域 | 選定 | 理由 |
+| --- | --- | --- |
+| Core / Backend | Rust (Edition 2024) + Tauri 2 | 単一ネイティブバイナリ、最小配布サイズ、低常駐メモリ |
+| Frontend (設定画面) | Svelte 5 + TypeScript + Tailwind CSS v4 + Vite | 高速・軽量バンドル。Windows 11 標準 WebView2 を利用 |
+| ウィンドウ戦略 | オンデマンド生成・閉鎖時破棄 (Destroy) | トレイ常駐中の WebView2 RAM を 0 MB に維持 |
+| OS 統合 | `windows` クレート (Win32 API 直接) | 依存最小化、ホットキー・貼り付け・字幕オーバーレイを直接制御 |
 
-> 旧実装は Tauri 2.0 (Rust + Svelte) だったが、WinUI 3 + Windows App SDK へ移植した。
+> v1（WinUI 3 + .NET 9 + Whisper.net CUDA）からの刷新理由は、配布サイズ（数百 MB〜）と CUDA/VRAM 負荷、常駐メモリの抜本的な削減。
 
-## アーキテクチャ
+## 音声処理・ASR
 
-| 領域        | 選定                                     | 理由                             |
-| ----------- | ---------------------------------------- | -------------------------------- |
-| UI パターン | MVVM (CommunityToolkit.Mvvm)             | 部分プロパティ/コマンド生成で簡潔 |
-| DI          | Microsoft.Extensions.DependencyInjection | サービス/VM の疎結合             |
-| シェル      | MicaBackdrop + NavigationView            | Windows 11 標準の外観            |
+| 領域 | 選定 | 理由 |
+| --- | --- | --- |
+| ASR / VAD ランタイム | `sherpa-onnx` 2.x (公式 Rust クレート / 静的リンク) | CUDA 不要の高速 CPU 推論。Offline / Streaming / VAD を単一ランタイムに統合 |
+| 既定モデル | `parakeet-tdt_ctc-0.6b-ja` (int8, CC-BY-4.0) | 2026 年日本語ローカル ASR で速度×精度のバランス最良、句読点付き |
+| 選択可能モデル | ReazonSpeech Zipformer / Qwen3-ASR 0.6B / SenseVoice / Moonshine JA / Nemotron 3.5 Streaming / Streaming Zipformer | 用途（超軽量・専門用語 Hotwords・ネイティブストリーミング）別に切替可能 |
+| VAD | Silero VAD (`silero_vad.onnx`, 0.6 MB) | `sherpa-onnx` 内蔵 `VoiceActivityDetector` で無音除去＆疑似ストリーミング |
+| Audio Capture | `cpal` (WASAPI) + `sherpa_onnx::LinearResampler` | 低遅延 16kHz モノラル録音、追加リサンプラ依存なし |
 
-## 音声処理
+## 省メモリライフサイクル
 
-| 領域          | 選定                        | 理由                                   |
-| ------------- | --------------------------- | -------------------------------------- |
-| Speech        | Whisper.net                 | whisper.cpp の .NET バインディング、CUDA 対応 |
-| Audio Capture | NAudio (WASAPI)             | 低レイテンシー、リサンプラー内蔵       |
-| Resampling    | NAudio WdlResamplingSampleProvider | マネージドで高品質             |
-| VAD           | Whisper.net 内蔵 Silero VAD | 無音区間の除去、ハルシネーション防止   |
+- **アイドル時モデル自動解放 (TTL)**: 既定 5 分間入力がなければ `OfflineRecognizer` / `OnlineRecognizer` を解放。
+- **並列プリロード**: ホットキー押下時に録音開始と並行してモデルをロードし、発話終了時の待ち時間を最小化。
+- **純 Win32 字幕オーバーレイ**: `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOACTIVATE` で描画。WebView2 を起動せず < 2 MB RAM で動作。
 
-## LLM・文章整形
+## LLM・システム統合
 
-| 領域         | 選定                                   | 理由                        |
-| ------------ | -------------------------------------- | --------------------------- |
-| LLM 連携方式 | HTTP API                               | リンクエラー回避、柔軟性    |
-| プロバイダー | Ollama / OpenAI 互換 API               | 複数の LLM ランタイムに対応 |
-| Ollama       | http://localhost:11434/api/generate    | ローカル LLM 実行           |
-| OpenAI 互換  | http://localhost:1234/v1/chat/completions | LM Studio, LocalAI, vLLM 等 |
-
-## システム統合
-
-| 領域            | 選定                              | 理由                       |
-| --------------- | --------------------------------- | -------------------------- |
-| Global Shortcut | Win32 `RegisterHotKey`            | OS ネイティブのグローバルホットキー |
-| Clipboard       | Win32 Clipboard API               | 依存なし                   |
-| Auto Paste      | Win32 `SendInput` (Shift+Insert)  | AHK 等のフック回避         |
-| System Tray     | H.NotifyIcon.WinUI                | WinUI 向け実績ライブラリ   |
-| Autostart       | レジストリ `HKCU\...\Run`         | OS 標準の自動起動          |
-
-## VRAM 割り当て
-
-- Whisper large-v3-turbo (CUDA): ~6GB
-- VAD も同プロセスで GPU を使用
-- LLM は外部プロセス（Ollama / LM Studio 等）で管理
-
-## ビルド要件
-
-- .NET 9 SDK
-- (CUDA 使用時) NVIDIA GPU + CUDA 12.x / 13.x ドライバー
-  - Whisper.net が CUDA 13 → CUDA 12 → Vulkan → CPU の順で自動選択
+| 領域 | 選定 | 理由 |
+| --- | --- | --- |
+| LLM クライアント | `reqwest` (rustls) | Ollama (`/api/generate`) および OpenAI 互換 API (`/v1/chat/completions`) |
+| Global Shortcut | Win32 `RegisterHotKey` (専用メッセージウィンドウ) | 動的リバインド対応、確実な OS レベル捕捉 |
+| Clipboard / Paste | Win32 Clipboard API + `SendInput` (`Shift+Insert` / `KEYEVENTF_UNICODE`) | 直接入力（クリップボード復元）および実験的ストリーミング逐次入力 |
+| Autostart | レジストリ `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` | Windows 標準の自動起動 |

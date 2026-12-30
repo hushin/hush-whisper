@@ -337,3 +337,23 @@ Tauri 2.0 (Rust + Svelte) から **WinUI 3 + Windows App SDK (C# / .NET 9)** へ
 - `ViewModels/` は CommunityToolkit.Mvvm（部分プロパティ + `[RelayCommand]`）
 - `MainWindow` は Mica + NavigationView シェル、トレイ常駐・閉じる=非表示・ホットキー登録を担当
 
+---
+
+## Phase 6: v2 全面刷新 (Tauri 2 + sherpa-onnx + Svelte 5) ✅
+
+配布サイズ・CUDA/VRAM 負荷・常駐メモリの抜本的な削減を目的に、WinUI 3 + Whisper.net から **Rust + Tauri 2 + `sherpa-onnx` 2.x + Svelte 5** 構成へ全面刷新。
+
+### 主な変更点
+
+- **ASR / VAD 一本化**: Whisper.net / CUDA を廃止し、`sherpa-onnx` 2.x（静的リンク・CPU 推論）へ移行
+  - Offline: Parakeet TDT-CTC 0.6B JA (既定) / ReazonSpeech Zipformer JA / Qwen3-ASR 0.6B (Hotwords 対応) / SenseVoice Small / Moonshine Base JA
+  - Native Streaming: Nemotron 3.5 Streaming 0.6B / Streaming Zipformer Multilingual (+ Offline モデルの VAD 疑似ストリーミング)
+  - VAD: `silero_vad.onnx` (`VoiceActivityDetector`)
+- **省メモリライフサイクル**:
+  - 設定ウィンドウはオンデマンド生成・閉じたら Destroy（トレイ待機中 WebView2 プロセス 0 個）
+  - アイドル時モデル自動解放 (TTL) ＋ 録音開始時の並列プリロード
+- **純 Win32 フローティング字幕オーバーレイ**: WebView2 不使用・フォーカス非奪取・ドラッグ移動＆位置保存・プレビュー調整対応
+- **設定 UI 刷新**: Svelte 5 + TypeScript + Tailwind CSS v4
+- **配布・データ管理**: NSIS インストーラ（約 7.3 MB）＋単体ポータブル EXE、`%APPDATA%\hush-whisper\` へ独立保存
+
+

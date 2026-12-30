@@ -1,59 +1,84 @@
-# HushWhisper
+# HushWhisper v2
 
-Windows 向けローカル音声入力アプリ。グローバルショートカットで任意のアプリに日本語音声入力。
+Windows 11 向け超軽量ローカル日本語音声入力アプリ。グローバルショートカットで任意のアプリに日本語音声入力できます。
 
-## 主要機能
+![HushWhisper 音声認識設定画面](docs/images/screenshot-speech.png)
 
-- グローバルショートカットで任意のアプリ上に音声入力
-- 音声認識（Whisper / CUDA による GPU 推論）
-- Silero VAD による無音区間の除去（誤認識防止）
-- LLM による文章整形（Ollama / LM Studio 等の OpenAI 互換 API 対応、カスタマイズ可能）
-- 完全ローカル処理（クラウド不要）
-- システムトレイに常駐
-- 履歴保存
-- Windows 起動時の自動起動
+## v2 の特徴（2026 スタック刷新）
+
+- **Whisper / CUDA 依存を廃止し `sherpa-onnx` に一本化**: GPU・CUDA・追加ランタイム不要。int8 量子化モデル + 内蔵 Silero VAD による高速 CPU 推論
+- **極小の配布サイズ＆省メモリ常駐**:
+  - Rust + Tauri 2 単一ネイティブバイナリ（NSIS インストーラ 約 7.3 MB / ポータブル EXE 単体動作）
+  - **設定ウィンドウはオンデマンド生成・閉じたら破棄（Destroy）** → トレイ待機中の WebView2 プロセスは 0 個
+  - **アイドル時モデル自動アンロード（TTL）**＋**録音開始と並列プリロード** → トレイ待機時の本体常駐メモリを約 10〜20 MB 水準に抑制
+- **一括変換 ＋ ストリーミング入力の両対応**:
+  - 既定は高精度な「録音終了後に一括変換＆貼り付け」
+  - 話しながら文字が見える**純 Win32 フローティング字幕オーバーレイ**（WebView2 不使用・フォーカス非奪取・ドラッグ移動＆位置保存対応）＋ 実験的な逐次直接入力モードを搭載
+- **ローカル LLM 文章整形**: Ollama / LM Studio 等の OpenAI 互換 API に対応（標準・議事録・メモ・チャット・カスタムの各種プロンプト対応）
+- **システム統合**: Win32 `RegisterHotKey` / Clipboard 復元付き直接入力 (`Shift+Insert`) / システムトレイ常駐 / Windows 自動起動 / 履歴保存
 
 ## 動作要件
 
-- Windows 11（推奨）／ Windows 10 (1809 / build 17763) 以降
-- 64bit (x64) CPU
-- **追加ランタイムのインストールは不要**
-  - .NET 9 ランタイム、Windows App SDK、Visual C++ ランタイムを同梱しています
-- GPU アクセラレーション（任意）
-  - NVIDIA GPU がある場合は CUDA を自動使用（CUDA 13 対応ドライバ推奨）
-  - NVIDIA GPU が無い・非対応の場合も自動的に CPU で動作します（起動には影響しません）
+- **OS**: Windows 11 (x64)
+- **追加ランタイム不要**: `sherpa-onnx` / ONNX Runtime を静的リンク済み、UI は Windows 11 標準 WebView2 を利用するため、.NET / CUDA / Visual C++ ランタイムの別途インストールは不要です
+- **GPU 不要**: CPU のみで高速動作します
 
 ## インストール
 
-1. [リリース](https://github.com/hushin/hush-whisper/releases) から配布物をダウンロード
-2. 任意のフォルダに展開し `HushWhisper.exe` を実行
+[GitHub Releases](https://github.com/hushin/hush-whisper/releases) からお好みの配布形式をダウンロードしてください。
 
-> 本アプリは自己完結（self-contained）配布のため、.NET / Windows App SDK /
-> Visual C++ 各ランタイムの別途インストールは不要です。
+- **インストーラ版（推奨）**: `HushWhisper_<version>_x64-setup.exe` を実行してインストール
+- **ポータブル版**: `hush-whisper_<version>_x64-portable.zip` を任意のフォルダに展開し、`hush-whisper.exe` を実行
 
 ## 使い方
 
-1. アプリを起動
-2. 「音声認識」で Whisper モデルを選択し、「モデルを読み込む」をクリック（初回は自動ダウンロード）
-3. ショートカット（既定: `Ctrl+Space`）を押して録音開始
-4. もう一度押して録音停止
-5. 認識結果がクリップボードにコピー / カーソル位置に貼り付けられる
+1. アプリを起動するとシステムトレイに常駐します（モデル未導入の初回起動時は設定画面が自動で開きます）
+2. 「音声認識」タブでモデルを選択し、**ダウンロード**をクリック（既定推奨: `Parakeet TDT-CTC 0.6B JA (int8)`、Silero VAD も自動取得）
+3. 任意のアプリ上でグローバルショートカット（既定: `Ctrl+Space`）を押して録音開始
+4. もう一度押して録音停止すると、認識結果がカーソル位置に自動貼り付けされます
+5. 設定を変更したいときはシステムトレイのアイコンをクリック（ウィンドウを閉じると WebView2 が破棄され、省メモリ待機に戻ります）
 
 ## スクリーンショット
 
-![](image-1.png)
+<details>
+<summary>他の設定画面を見る（入力・出力 / 一般・省メモリ / LLM 整形）</summary>
+
+### ショートカット・出力設定
+
+![ショートカット・出力設定](docs/images/screenshot-shortcut.png)
+
+### 一般・省メモリ設計
+
+![一般・省メモリ設計](docs/images/screenshot-general.png)
+
+### LLM 文章整形
+
+![LLM 文章整形](docs/images/screenshot-llm.png)
+
+</details>
+
+## 対応モデル（自動ダウンロード）
+
+すべて `k2-fsa/sherpa-onnx` 公式リリース（`asr-models`）からアプリ内で初回ダウンロードできます。
+
+| モデル | 特徴 | サイズ目安 | ストリーミング |
+| :--- | :--- | :--- | :--- |
+| **Parakeet TDT-CTC 0.6B JA (int8)** *(推奨)* | 高精度・CPU 爆速・句読点付き・雑音耐性◎ (CC-BY-4.0) | ~467 MB | 疑似対応 (VAD) |
+| **ReazonSpeech Zipformer JA (int8)** | 日本語 3.5 万時間コーパス学習・超高速 (Apache-2.0) | ~680 MB | 疑似対応 (VAD) |
+| **Qwen3-ASR 0.6B (int8)** | 日英混在・専門用語に強い・Hotwords 対応 (Apache-2.0) | ~838 MB | 一括専用 |
+| **SenseVoice Small (int8)** | 超軽量・数十ms 級推論・日英中韓対応 | ~158 MB | 疑似対応 (VAD) |
+| **Moonshine Base JA (quantized)** | 最小サイズ（約 100 MB）・LLM 整形前提の超軽量構成向け | ~99 MB | 疑似対応 (VAD) |
+| **Nemotron 3.5 Streaming 0.6B (560ms, int8)** | NVIDIA 最新ネイティブストリーミング対応 | ~453 MB | **ネイティブ** |
+| **Streaming Zipformer Multilingual** | 軽量ネイティブストリーミング Transducer | ~247 MB | **ネイティブ** |
 
 ## 技術スタック
 
-- **Framework**: WinUI 3 / Windows App SDK (C# / .NET 9)
-- **UI パターン**: MVVM (CommunityToolkit.Mvvm) + 依存性注入 (Microsoft.Extensions.DependencyInjection)
-- **Speech Recognition**: Whisper.net (whisper.cpp bindings, CUDA 13 / 12 / Vulkan / CPU を自動選択)
-- **VAD**: Whisper.net 内蔵 Silero VAD (ggml)
-- **Audio**: NAudio (WASAPI キャプチャ + リサンプリング)
-- **Clipboard / Paste**: Win32 API (クリップボード + `SendInput`)
-- **Global Shortcut**: Win32 `RegisterHotKey`
-- **Tray**: H.NotifyIcon.WinUI
-- **LLM**: Ollama / OpenAI 互換 API (HTTP)
+- **Core / OS**: Rust (Edition 2024) + Tauri 2 + `windows` (Win32 API 直接)
+- **ASR / VAD / Resampler**: `sherpa-onnx` 2.x（`OfflineRecognizer` / `OnlineRecognizer` / `VoiceActivityDetector` / `LinearResampler`、静的リンク）
+- **Audio**: `cpal` (Windows WASAPI)
+- **Settings UI**: Svelte 5 + TypeScript + Tailwind CSS v4 + Vite
+- **Overlay**: 純 Win32 Layered Window（`WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOACTIVATE`）
+- **LLM**: `reqwest`（Ollama / OpenAI 互換 API）
 
 詳細は [`docs/tech-stack.md`](docs/tech-stack.md) を参照。
 
@@ -61,43 +86,37 @@ Windows 向けローカル音声入力アプリ。グローバルショートカ
 
 ### 必要な環境
 
-- .NET 9 SDK
-- (CUDA を使う場合) NVIDIA GPU + CUDA 12.x / 13.x ドライバー
+- Windows 11 (x64)
+- Rust (1.91+ / MSVC ツールチェーン)
+- Node.js 22+ & pnpm
 
-Visual Studio は必須ではありません（`dotnet` CLI でビルド可能）。IDE を使う場合は
-Visual Studio 2026 + 「WinUI application development」ワークロードを推奨します。
-
-### ビルド / 実行
+### コマンド
 
 ```powershell
-# ビルド
-dotnet build HushWhisper\HushWhisper.csproj -c Debug -p:Platform=x64
+# 依存関係インストール
+pnpm install
 
-# 実行
-dotnet run --project HushWhisper\HushWhisper.csproj -c Debug -p:Platform=x64
+# フロントエンド型チェック & ビルド
+pnpm check
+pnpm build
 
-# リリースビルド（自己完結 / x64）
-dotnet publish HushWhisper\HushWhisper.csproj -c Release -r win-x64 -p:Platform=x64
+# 開発起動
+pnpm tauri dev
+
+# Rust ユニットテスト
+cargo test --manifest-path src-tauri/Cargo.toml
+
+# リリースビルド (NSIS インストーラ / 単体バイナリ)
+pnpm tauri build
 ```
 
-## ディレクトリ構造
+## データ保存先
 
-```
-HushWhisper/
-  App.xaml(.cs)          # エントリポイント + DI 構成
-  MainWindow.xaml(.cs)   # Mica + NavigationView シェル / トレイ / ホットキー
-  Interop/               # Win32 P/Invoke
-  Models/                # 設定・モデル定義・ログ型
-  Services/              # 音声・ASR・VAD・LLM・出力・ホットキー・トレイ・ログ 等
-  ViewModels/            # 各ページの ViewModel
-  Views/                 # 各設定ページ (XAML)
-  Assets/                # アイコン
-docs/                    # 実装計画・詳細
-```
+v1（`%APPDATA%\voice-input\`）とは独立したフォルダに保存されます。
 
-設定ファイル: `%APPDATA%\voice-input\config.json`
-モデル: `%APPDATA%\voice-input\models\`
-ログ: `%APPDATA%\voice-input\logs\`
+- 設定: `%APPDATA%\hush-whisper\config.json`
+- モデル: `%APPDATA%\hush-whisper\models\`
+- 履歴: `%APPDATA%\hush-whisper\logs\history.jsonl`
 
 ## License
 

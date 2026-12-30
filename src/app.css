@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+@theme {
+  --color-surface: #0f1115;
+  --color-panel: #171a21;
+  --color-panel-hover: #1f242e;
+  --color-border: #272c38;
+  --color-ink: #f4f4f5;
+  --color-muted: #9ca3af;
+  --color-accent: #3b82f6;
+  --color-accent-hover: #2563eb;
+  --font-sans: "Yu Gothic UI", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+}
+
+@layer base {
+  html,
+  body,
+  #app {
+    height: 100%;
+    margin: 0;
+    font-family: var(--font-sans);
+    background-color: var(--color-surface);
+    color: var(--color-ink);
+  }
+}
+
+/* Custom slim scrollbars for Windows 11 feel */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #2f3644;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #434d60;
+}

@@ -1,22 +1,19 @@
-# .NET build output
-[Bb]in/
-[Oo]bj/
-*.user
-*.suo
+# Dependencies & Build outputs
+node_modules/
+dist/
+src-tauri/target/
 
-# IDE
-.vs/
-.idea/
-*.swp
-
-# Rider / VS Code
-.vscode/*.log
-
-# OS
+# IDE & OS
 .DS_Store
 Thumbs.db
+*.swp
+*.swo
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
 
-# Local settings / secrets
+# Local env / logs / experiments
+*.log
 .env
-.env.*
-!.env.example
+.env.local
+experiments/

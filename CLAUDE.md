@@ -1,58 +1,58 @@
-# HushWhisper
+# HushWhisper v2
 
-Windows 向けローカル音声入力アプリ。グローバルショートカットで任意のアプリに日本語音声入力。
+Windows 11 向け超軽量ローカル日本語音声入力アプリ。グローバルショートカットで任意のアプリに日本語音声入力。
 
 ## Tech Stack
 
-- **Framework**: WinUI 3 / Windows App SDK (C# / .NET 9, unpackaged)
-- **UI パターン**: MVVM (CommunityToolkit.Mvvm) + DI (Microsoft.Extensions.DependencyInjection)
-- **Speech Recognition**: Whisper.net (whisper.cpp bindings, CUDA 13/12, Vulkan, CPU を自動選択)
-- **VAD**: Whisper.net 内蔵 Silero VAD
-- **Audio**: NAudio (WASAPI + WDL リサンプラー)
-- **UI Shell**: MicaBackdrop + NavigationView
-- **LLM**: Ollama / OpenAI 互換 API (LM Studio, LocalAI 等)
+- **App Framework**: Rust (Edition 2024) + Tauri 2 (Windows 11 内蔵 WebView2、設定ウィンドウは閉じたら Destroy)
+- **Frontend**: Svelte 5 + TypeScript + Tailwind CSS v4 + Vite (pnpm)
+- **Speech Recognition / VAD / Resampling**: `sherpa-onnx` 2.x (公式 Rust クレート、静的リンク、CUDA 不要・CPU 推論)
+  - Offline: Parakeet TDT-CTC 0.6B JA (既定) / ReazonSpeech Zipformer / Qwen3-ASR 0.6B / SenseVoice Small / Moonshine Base JA
+  - Streaming: Nemotron 3.5 Streaming 0.6B / Streaming Zipformer (+ Offline モデルの VAD 疑似ストリーミング)
+  - VAD: `silero_vad.onnx` (`VoiceActivityDetector`)
+- **Audio**: `cpal` (WASAPI) + `sherpa_onnx::LinearResampler` (16kHz mono f32)
+- **Win32 Integration**: `windows` crate (`RegisterHotKey`, Clipboard, `SendInput` Shift+Insert / Unicode, レジストリ自動起動, `GetProcessMemoryInfo`, 純 Win32 フローティング字幕オーバーレイ)
+- **LLM**: `reqwest` (Ollama / OpenAI 互換 API)
 
 ## Project Structure
 
 ```
-HushWhisper/          # WinUI 3 アプリ本体
-  Interop/            # Win32 P/Invoke
-  Models/             # 設定・モデル定義・ログ型
-  Services/           # 音声, ASR, VAD, LLM, 出力, ホットキー, トレイ, ログ, 設定
-  ViewModels/         # 各ページの ViewModel
-  Views/              # 各設定ページ (XAML)
-  Assets/             # アイコン
-docs/                 # 実装計画・詳細 (必要に応じて参照)
+src/                         # Svelte 5 設定画面 (オンデマンド起動・閉鎖時破棄)
+  lib/                       # Tauri IPC ラッパー・型定義
+  components/                # 各設定ページ
+src-tauri/
+  src/
+    lib.rs                   # Tauri 2 セットアップ・トレイ・IPC・TTL 監視
+    config.rs                # v2 設定 (%APPDATA%/hush-whisper/config.json)
+    models.rs                # sherpa-onnx モデルカタログ・ファイル解決
+    downloader.rs            # ストリーミング DL + tar.bz2 展開 (ZipSlip 対策済)
+    audio.rs                 # cpal WASAPI 録音 + 16kHz リサンプリング + チャンク配信
+    asr.rs                   # sherpa-onnx 統合エンジン (Offline / Online / VAD / TTL 解放)
+    coordinator.rs           # 録音→認識→LLM→出力→履歴パイプライン
+    llm.rs                   # Ollama / OpenAI 互換 API クライアント
+    history.rs               # JSONL 履歴保存
+    win32/                   # hotkey, output, startup, memory, overlay
+docs/                        # 技術スタック・設計資料
 ```
 
 ## Commands
 
-```bash
-# ビルド (ビルドチェックはこれを使用)
-dotnet build HushWhisper/HushWhisper.csproj -c Debug -p:Platform=x64
+```powershell
+# フロントエンド検証・ビルド
+pnpm check
+pnpm build
 
-# 実行
-dotnet run --project HushWhisper/HushWhisper.csproj -c Debug -p:Platform=x64
+# Rust チェック・テスト
+cargo test --manifest-path src-tauri/Cargo.toml
 
-# リリースビルド
-dotnet publish HushWhisper/HushWhisper.csproj -c Release -r win-x64 -p:Platform=x64
-
-# フォーマット
-dotnet format HushWhisper/HushWhisper.csproj
+# 開発実行 / リリースビルド
+pnpm tauri dev
+pnpm tauri build
 ```
 
-## Key Constraints
+## Key Design Principles
 
-- Whisper: ~6GB VRAM (CUDA, large-v3-turbo)。VAD も同プロセスで GPU を使う
-- LLM は外部プロセスで管理（Ollama / LM Studio 等）
-- No Python runtime
-- Models downloaded separately (Whisper: HuggingFace, VAD: Whisper.net downloader)
-- Target latency: <3 seconds end-to-end
-- 設定形式は `%APPDATA%/voice-input/config.json`（旧 Tauri 版と互換）
-- `LangVersion` は MVVM Toolkit 8.4 の部分プロパティ生成のため `preview` を指定
-
-## Documentation
-
-- `docs/plan.md` - 実装計画
-- `docs/done.md` - 実装済み機能
-- `docs/tech-stack.md` - 技術スタックと選定理由
+- **Zero-WebView2 Idle**: `tauri.conf.json` の `windows` は空配列。トレイ常駐時は WebView2 プロセスを持たず、設定画面を開いた時だけ生成し閉じたら破棄する。
+- **TTL Model Auto-Unload**: 既定 5 分アイドルで ASR モデルを自動解放し、次回録音開始と並列でバックグラウンドプリロードする。
+- **Pure Win32 Overlay**: 録音・ストリーミング字幕表示に WebView2 を使わず、純 Win32 Layered Window でフォーカスを奪わず描画する。
+- **Data Directory**: `%APPDATA%\hush-whisper\`（v1 の `%APPDATA%\voice-input\` とは独立）
