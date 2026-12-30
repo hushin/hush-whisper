@@ -15,29 +15,54 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v5
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
         with:
-          dotnet-version: "9.0.x"
+          version: 12
 
-      - name: Publish (self-contained, win-x64)
-        run: >-
-          dotnet publish HushWhisper/HushWhisper.csproj
-          -c Release -r win-x64 -p:Platform=x64 -p:SelfContained=true
-          -o dist
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: pnpm
 
-      - name: Verify native resources
-        shell: pwsh
-        run: |
-          if (-not (Test-Path dist/HushWhisper.exe)) { throw "HushWhisper.exe is missing" }
-          if (-not (Test-Path dist/HushWhisper.pri)) { throw "HushWhisper.pri is missing" }
-          if (-not (Test-Path dist/vcruntime140.dll)) { throw "vcruntime140.dll is missing" }
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Create ZIP
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Frontend type check
+        run: pnpm check
+
+      - name: Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Tauri release (NSIS + binary)
+        run: pnpm tauri build
+
+      - name: Package release assets
         shell: pwsh
         run: |
           $ver = $env:GITHUB_REF_NAME -replace '^v', ''
-          Compress-Archive -Path dist/* -DestinationPath "hush-whisper_${ver}_x64.zip"
+          $exe = "src-tauri/target/release/hush-whisper.exe"
+          $nsis = Get-Item "src-tauri/target/release/bundle/nsis/*_x64-setup.exe" | Select-Object -First 1
+
+          if (-not (Test-Path $exe)) { throw "hush-whisper.exe is missing" }
+          if (-not $nsis) { throw "NSIS installer is missing" }
+
+          New-Item -ItemType Directory -Force -Path release-assets/portable | Out-Null
+          Copy-Item $exe release-assets/portable/hush-whisper.exe
+          Copy-Item LICENSE release-assets/portable/LICENSE
+          Compress-Archive -Path release-assets/portable/* -DestinationPath "release-assets/hush-whisper_${ver}_x64-portable.zip" -Force
+          Copy-Item $nsis.FullName "release-assets/HushWhisper_${ver}_x64-setup.exe"
+
+          Get-ChildItem release-assets -File | Format-Table Name, Length
 
       - name: Create GitHub Release
         shell: pwsh
@@ -45,4 +70,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ver = $env:GITHUB_REF_NAME -replace '^v', ''
-          gh release create $env:GITHUB_REF_NAME --title "v$ver" --generate-notes "hush-whisper_${ver}_x64.zip"
+          gh release create $env:GITHUB_REF_NAME `
+            --title "v$ver" `
+            --generate-notes `
+            "release-assets/HushWhisper_${ver}_x64-setup.exe" `
+            "release-assets/hush-whisper_${ver}_x64-portable.zip"
